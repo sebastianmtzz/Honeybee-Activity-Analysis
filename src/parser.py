@@ -1,5 +1,5 @@
 """
-parse and process raw data
+parse and process raw data. Gather the valuable insights from the data.
 """
 import json
 import pandas as pd
@@ -51,6 +51,33 @@ def parse_data(
         total_dist_px = g["step_dist_px"].sum(skipna=True) #compute total distance traveled
         duration_s = t[-1] - t[0] #time tracked
 
+
+        valid_spd = g["speed_bl_s"].dropna().to_numpy() #gets speeds for bee, dropping na(initial speeds)
+
+        #if there r enough valid speeds, get initial speed of bee by averaging first 3 speeds
+        init_spd_3 = valid_spd[:3].mean() if len(valid_spd) >= 1 else np.nan 
+        #if there r enough valid speeds, get final speed of bee by averaging final 3 speeds
+        final_spd_3 = valid_spd[-3:].mean() if len(valid_spd) >= 1 else np.nan
+
+        windw_start = round(t[0] / 1200.0) * 1200.0 #gets bees window start time by rounding to nearest 20 min mark
+        windw_end = windw_start + 20.0 #end of bee's window by adding 20 seconds
+
+        #2 booleans. Using .5 second threshold to indicate if bee tracking started late or if it stopped early
+        is_late_start = (t[0] - windw_start) > 0.5  #track start time vs windw start time
+        is_early_stop = (windw_end - t[-1]) > 0.5 #track end time vs windww end time
+
+        #deciding behavior of bee
+        if is_early_stop:
+            #threshold of 3BL/s for average of last 3 inst speeds. If more it flew, if less sub
+            stop_type = "flew_off" if final_spd_3 >= 3.0 else "submerged"
+        else:
+            stop_type = "full_clip"
+
+        if is_late_start:
+            start_type = "landed" if init_spd_3 >= 3.0 else "emerged"
+        else:
+            start_type = "surface"
+
         summaries.append({
             "video": raw.get("videoFileName"),
             "trackId": tid,
@@ -64,6 +91,10 @@ def parse_data(
             "total_dist_bl": total_dist_px / body_length_px,
             "mean_speed_bl_s": g["speed_bl_s"].mean(skipna=True),
             "median_speed_bl_s": g["speed_bl_s"].median(skipna=True),
+            "init_spd_3": init_spd_3,
+            "final_spd_3": final_spd_3,
+            "start_type": start_type,
+            "stop_type": stop_type,
         })
 
     tracks_df = pd.DataFrame(summaries) 
